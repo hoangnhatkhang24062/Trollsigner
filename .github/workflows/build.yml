@@ -1,22 +1,22 @@
-name: Build TrollSigner IPA
+name: Build and Release TrollSigner
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           submodules: recursive
-
-      - name: Show Xcode version
-        run: xcodebuild -version
 
       - name: List schemes
         run: xcodebuild -list -project Ksign.xcodeproj
@@ -33,20 +33,44 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
             archive
 
-      - name: Package unsigned IPA
+      - name: Package IPA
         run: |
           APP=$(find build/TrollSigner.xcarchive/Products/Applications -maxdepth 1 -name "*.app" | head -1)
-          echo "App: $APP"
           mkdir -p build/Payload
           cp -R "$APP" build/Payload/
           cd build
           zip -qr TrollSigner-unsigned.ipa Payload/
           ls -lh TrollSigner-unsigned.ipa
 
-      - name: Upload IPA
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: TrollSigner-unsigned-ipa
           path: build/TrollSigner-unsigned.ipa
+          retention-days: 30
+
+  publish-release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download IPA artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: TrollSigner-unsigned-ipa
+          path: dist
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: TrollSigner Build ${{ github.run_number }}
+          body: |
+            Auto-built TrollSigner IPA (unsigned).
+            Commit: ${{ github.sha }}
+          files: dist/TrollSigner-unsigned.ipa
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
